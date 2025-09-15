@@ -1,59 +1,70 @@
 <?php
-require 'config.php'; // include database connection
+require 'config.php';
 
-// If form is submitted
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $username = trim($_POST['username']);
-    $password = $_POST['password'];
+$error = '';
+$success = '';
 
-    if ($username == '' || $password == '') {
-        $error = "⚠ Please fill all fields.";
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // --- CSRF check ---
+    if (!hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'] ?? '')) {
+        die('Invalid CSRF token');
+    }
+
+    // --- Gather and validate input ---
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
+
+    if ($username === '' || $password === '') {
+        $error = 'Please fill in all fields.';
     } else {
-        // Check if username already exists
-        $stmt = $mysqli->prepare("SELECT id FROM users WHERE username = ?");
-        $stmt->bind_param('s', $username);
-        $stmt->execute();
-        $stmt->store_result();
+        // --- Hash the password ---
+        $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
 
-        if ($stmt->num_rows > 0) {
-            $error = "⚠ Username already taken.";
+        // --- Insert user securely ---
+        $stmt = $mysqli->prepare("INSERT INTO `user` (username, password) VALUES (?, ?)");
+        $stmt->bind_param('ss', $username, $hashedPassword);
+
+        if ($stmt->execute()) {
+            $success = 'Registration successful! You can now <a href="login.php">log in</a>.';
         } else {
-            // Insert new user with hashed password
-            $hash = password_hash($password, PASSWORD_DEFAULT);
-            $stmt = $mysqli->prepare("INSERT INTO users (username, password) VALUES (?, ?)");
-            $stmt->bind_param('ss', $username, $hash);
-
-            if ($stmt->execute()) {
-                header('Location: login.php'); // redirect after success
-                exit;
-            } else {
-                $error = "⚠ Registration failed. Try again.";
-            }
+            $error = 'Could not register. The username might already be taken.';
         }
     }
 }
 ?>
-
 <!DOCTYPE html>
 <html>
 <head>
     <title>Register</title>
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
 </head>
-<body>
-    <h2>User Registration</h2>
+<body class="container mt-4">
+    <h1 class="mb-3">Register</h1>
 
-    <?php if (!empty($error)) echo "<p style='color:red;'>$error</p>"; ?>
+    <?php if ($error): ?>
+        <div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
+    <?php elseif ($success): ?>
+        <div class="alert alert-success"><?= $success ?></div>
+    <?php endif; ?>
 
-    <form method="post">
-        <label>Username:</label><br>
-        <input name="username" required><br><br>
+    <form method="post" class="mb-3">
+        <!-- CSRF token -->
+        <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
 
-        <label>Password:</label><br>
-        <input type="password" name="password" required><br><br>
+        <div class="mb-3">
+            <label class="form-label">Username</label>
+            <input type="text" name="username" class="form-control" required>
+        </div>
 
-        <button type="submit">Register</button>
+        <div class="mb-3">
+            <label class="form-label">Password</label>
+            <input type="password" name="password" class="form-control" required>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Register</button>
     </form>
 
-    <p>Already have an account? <a href="login.php">Login here</a></p>
+    <p>Already have an account? <a href="login.php">Login here</a>.</p>
 </body>
 </html>

@@ -1,55 +1,74 @@
 <?php
-require 'config.php'; // include database connection
+require 'config.php';
 
-// If form is submitted
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $username = trim($_POST['username']);
-    $password = $_POST['password'];
+$error = '';
 
-    // Find user in DB
-    $stmt = $mysqli->prepare("SELECT id, password FROM users WHERE username = ?");
-    $stmt->bind_param('s', $username);
-    $stmt->execute();
-    $stmt->bind_result($id, $hash);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // --- CSRF check ---
+    if (!hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'] ?? '')) {
+        die('Invalid CSRF token');
+    }
 
-    if ($stmt->fetch()) {
-        // Verify password
-        if (password_verify($password, $hash)) {
-            // Save session
-            $_SESSION['user_id'] = $id;
-            $_SESSION['username'] = $username;
+    // --- Gather input ---
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
 
-            header("Location: index.php"); // go to home
-            exit;
-        } else {
-            $error = "⚠ Invalid password.";
-        }
+    if ($username === '' || $password === '') {
+        $error = 'Please fill in all fields.';
     } else {
-        $error = "⚠ Username not found.";
+        // --- Look up user ---
+        $stmt = $mysqli->prepare("SELECT id, password FROM `user` WHERE username = ?");
+        $stmt->bind_param('s', $username);
+        $stmt->execute();
+        $res = $stmt->get_result();
+
+        if ($row = $res->fetch_assoc()) {
+            // --- Verify password ---
+            if (password_verify($password, $row['password'])) {
+                // Success: secure the session
+                session_regenerate_id(true);
+                $_SESSION['user_id'] = $row['id'];
+                $_SESSION['username'] = $username;
+
+                header('Location: index.php');
+                exit;
+            }
+        }
+        $error = 'Invalid username or password.';
     }
 }
 ?>
-
 <!DOCTYPE html>
 <html>
 <head>
     <title>Login</title>
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
 </head>
-<body>
-    <h2>User Login</h2>
+<body class="container mt-4">
+    <h1 class="mb-3">Login</h1>
 
-    <?php if (!empty($error)) echo "<p style='color:red;'>$error</p>"; ?>
+    <?php if ($error): ?>
+        <div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
+    <?php endif; ?>
 
     <form method="post">
-        <label>Username:</label><br>
-        <input name="username" required><br><br>
+        <!-- CSRF token -->
+        <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
 
-        <label>Password:</label><br>
-        <input type="password" name="password" required><br><br>
+        <div class="mb-3">
+            <label class="form-label">Username</label>
+            <input type="text" name="username" class="form-control" required>
+        </div>
 
-        <button type="submit">Login</button>
+        <div class="mb-3">
+            <label class="form-label">Password</label>
+            <input type="password" name="password" class="form-control" required>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Login</button>
     </form>
 
-    <p>No account? <a href="register.php">Register here</a></p>
+    <p>Don’t have an account? <a href="register.php">Register here</a>.</p>
 </body>
 </html>

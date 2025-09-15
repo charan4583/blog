@@ -1,27 +1,37 @@
 <?php
 require 'config.php';
 
-// Only allow logged-in users
+// Redirect if not logged in
 if (empty($_SESSION['user_id'])) {
-    header("Location: login.php");
+    header('Location: login.php');
     exit;
 }
 
-// If form is submitted
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $title = trim($_POST['title']);
-    $content = trim($_POST['content']);
+$error = '';
 
-    if ($title == '' || $content == '') {
-        $error = "⚠ Please fill all fields.";
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // --- CSRF check ---
+    if (!hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'] ?? '')) {
+        die('Invalid CSRF token');
+    }
+
+    $title   = trim($_POST['title'] ?? '');
+    $content = $_POST['content'] ?? '';
+
+    if ($title === '' || $content === '') {
+        $error = 'Please fill in all fields.';
     } else {
-        $stmt = $mysqli->prepare("INSERT INTO posts (title, content, user_id) VALUES (?, ?, ?)");
-        $stmt->bind_param("ssi", $title, $content, $_SESSION['user_id']);
+        // --- Insert securely ---
+        $stmt = $mysqli->prepare(
+            "INSERT INTO posts (user_id, title, content) VALUES (?, ?, ?)"
+        );
+        $stmt->bind_param('iss', $_SESSION['user_id'], $title, $content);
+
         if ($stmt->execute()) {
-            header("Location: index.php"); // back to homepage
+            header('Location: index.php');
             exit;
         } else {
-            $error = "⚠ Could not save post.";
+            $error = 'Could not create the post.';
         }
     }
 }
@@ -29,23 +39,34 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Add Post</title>
+    <title>Create Post</title>
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
 </head>
-<body>
-    <h2>Add New Post</h2>
+<body class="container mt-4">
+    <h1 class="mb-3">Create New Post</h1>
 
-    <?php if (!empty($error)) echo "<p style='color:red;'>$error</p>"; ?>
+    <?php if ($error): ?>
+        <div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
+    <?php endif; ?>
 
     <form method="post">
-        <label>Title:</label><br>
-        <input name="title" required><br><br>
+        <!-- CSRF token -->
+        <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
 
-        <label>Content:</label><br>
-        <textarea name="content" rows="5" cols="50" required></textarea><br><br>
+        <div class="mb-3">
+            <label class="form-label">Title</label>
+            <input type="text" name="title" class="form-control"
+                   value="<?= htmlspecialchars($_POST['title'] ?? '') ?>" required>
+        </div>
 
-        <button type="submit">Save Post</button>
+        <div class="mb-3">
+            <label class="form-label">Content</label>
+            <textarea name="content" class="form-control" rows="6"
+                      required><?= htmlspecialchars($_POST['content'] ?? '') ?></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-success">Publish</button>
     </form>
-
-    <p><a href="index.php">Back to Home</a></p>
 </body>
 </html>

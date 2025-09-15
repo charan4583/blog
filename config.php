@@ -1,18 +1,38 @@
 <?php
-// Start session for login system
-session_start();
+// === config.php ===
+// Database connection, session handling, and CSRF token setup
 
-// Database connection details
-$host = "127.0.0.1";   // localhost
-$user = "root";        // default user
-$pass = "";            // default password is empty in XAMPP
-$db   = "blog";        // the database we created
+// Show errors while developing (turn off in production)
+ini_set('display_errors', 1);
+ini_set('display_startup_errors', 1);
+error_reporting(E_ALL);
 
-// Create connection
-$mysqli = new mysqli($host, $user, $pass, $db);
+// ---- Database connection ----
+$DB_HOST = 'localhost';
+$DB_USER = 'root';       // XAMPP default user
+$DB_PASS = '';           // XAMPP default password (empty unless you set one)
+$DB_NAME = 'blog';
 
-// Check connection
-if ($mysqli->connect_error) {
-    die("Database connection failed: " . $mysqli->connect_error);
+$mysqli = new mysqli($DB_HOST, $DB_USER, $DB_PASS, $DB_NAME);
+if ($mysqli->connect_errno) {
+    die('DB Connection failed: ' . $mysqli->connect_error);
 }
-?>
+
+// ---- Secure session cookies ----
+session_set_cookie_params([
+    'lifetime' => 0,          // session cookie only
+    'path' => '/',
+    'domain' => '',
+    'secure' => false,        // change to true if you use HTTPS
+    'httponly' => true,
+    'samesite' => 'Lax'
+]);
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// ---- CSRF token ----
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}

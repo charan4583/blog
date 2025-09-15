@@ -1,44 +1,50 @@
 <?php
 require 'config.php';
 
-// Only allow logged-in users
+// Redirect if not logged in
 if (empty($_SESSION['user_id'])) {
-    header("Location: login.php");
+    header('Location: login.php');
     exit;
 }
 
-$id = intval($_GET['id'] ?? 0);
+$id = (int)($_GET['id'] ?? 0);
 
-// Fetch the post
-$stmt = $mysqli->prepare("SELECT * FROM posts WHERE id = ?");
-$stmt->bind_param("i", $id);
+// --- Load the post and verify ownership ---
+$stmt = $mysqli->prepare("SELECT * FROM posts WHERE id = ? AND user_id = ?");
+$stmt->bind_param('ii', $id, $_SESSION['user_id']);
 $stmt->execute();
-$post = $stmt->get_result()->fetch_assoc();
+$res = $stmt->get_result();
+$post = $res->fetch_assoc();
 
 if (!$post) {
-    die("⚠ Post not found.");
+    die('Post not found or you are not authorized to edit it.');
 }
 
-// Check if current user owns the post
-if ($post['user_id'] != $_SESSION['user_id']) {
-    die("⚠ You are not allowed to edit this post.");
-}
+$error = '';
 
-// If form is submitted
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $title = trim($_POST['title']);
-    $content = trim($_POST['content']);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // --- CSRF check ---
+    if (!hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'] ?? '')) {
+        die('Invalid CSRF token');
+    }
 
-    if ($title == '' || $content == '') {
-        $error = "⚠ Please fill all fields.";
+    $title   = trim($_POST['title'] ?? '');
+    $content = $_POST['content'] ?? '';
+
+    if ($title === '' || $content === '') {
+        $error = 'Please fill in all fields.';
     } else {
-        $stmt = $mysqli->prepare("UPDATE posts SET title=?, content=? WHERE id=?");
-        $stmt->bind_param("ssi", $title, $content, $id);
-        if ($stmt->execute()) {
-            header("Location: index.php");
+        // --- Update securely ---
+        $upd = $mysqli->prepare(
+            "UPDATE posts SET title = ?, content = ? WHERE id = ? AND user_id = ?"
+        );
+        $upd->bind_param('ssii', $title, $content, $id, $_SESSION['user_id']);
+
+        if ($upd->execute()) {
+            header('Location: index.php');
             exit;
         } else {
-            $error = "⚠ Could not update post.";
+            $error = 'Could not update the post.';
         }
     }
 }
@@ -47,22 +53,33 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 <html>
 <head>
     <title>Edit Post</title>
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
 </head>
-<body>
-    <h2>Edit Post</h2>
+<body class="container mt-4">
+    <h1 class="mb-3">Edit Post</h1>
 
-    <?php if (!empty($error)) echo "<p style='color:red;'>$error</p>"; ?>
+    <?php if ($error): ?>
+        <div class="alert alert-danger"><?= htmlspecialchars($error) ?></div>
+    <?php endif; ?>
 
     <form method="post">
-        <label>Title:</label><br>
-        <input name="title" value="<?= htmlspecialchars($post['title']) ?>" required><br><br>
+        <!-- CSRF token -->
+        <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
 
-        <label>Content:</label><br>
-        <textarea name="content" rows="5" cols="50" required><?= htmlspecialchars($post['content']) ?></textarea><br><br>
+        <div class="mb-3">
+            <label class="form-label">Title</label>
+            <input type="text" name="title" class="form-control"
+                   value="<?= htmlspecialchars($post['title']) ?>" required>
+        </div>
 
-        <button type="submit">Update Post</button>
+        <div class="mb-3">
+            <label class="form-label">Content</label>
+            <textarea name="content" class="form-control" rows="6"
+                      required><?= htmlspecialchars($post['content']) ?></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Save Changes</button>
     </form>
-
-    <p><a href="index.php">Back to Home</a></p>
 </body>
 </html>
